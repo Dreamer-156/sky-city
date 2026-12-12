@@ -1,0 +1,215 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>云上花园 | 天空之城</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%}body{margin:0;color:#153e50;background:linear-gradient(165deg,#569fce,#a7ddf4 46%,#fdf3dd 100%);font-family:"Microsoft Yahei",system-ui;overflow:hidden;user-select:none}
+canvas,img{position:fixed;inset:0;width:100%;height:100%;touch-action:none}canvas{cursor:grab;background:linear-gradient(165deg,#428ebf,#a7ddf4 49%,#fdf3dd 100%)}canvas:active{cursor:grabbing}img{object-fit:contain;background:#c9e5ef}
+header{position:fixed;top:5vh;left:4vw;pointer-events:none;color:white;text-shadow:0 1px 9px #2d689677}
+h1{font:600 clamp(22px,2.15vw,40px) 'STSong','SimSun',serif;letter-spacing:.17em;margin:8px 0}
+small{font:bold 10px Georgia;letter-spacing:.32em}
+nav{display:flex;gap:4px;position:fixed;bottom:4vh;left:50%;transform:translateX(-50%);border-radius:30px;padding:5px;background:#fffef2d9;box-shadow:0 6px 23px #234c6424;white-space:nowrap}
+button{color:#204659;background:none;font:500 14px 'Microsoft Yahei',sans-serif;border:0;border-radius:40px;padding:10px 18px;cursor:pointer}
+#play{border-left:1px solid #bdc9c9;border-radius:4px 26px 26px 4px;min-width:86px;color:#207682}
+@media(max-width:400px){nav{gap:0}nav button{padding:8px 9px}#play{min-width:69px}}
+button:hover{background:#cce3e8}button.on{background:#154e5b;color:white}
+footer{position:fixed;right:3vw;bottom:6vh;font-size:12px;letter-spacing:1px;color:#335665;pointer-events:none}
+@media(max-width:1050px){footer{bottom:1.2vh;right:0;text-align:center;width:100%}nav{bottom:5vh}button{padding:9px 12px;font-size:13px}}
+header{pointer-events:auto;z-index:10;top:4vh;left:3.5vw}summary{font:600 clamp(18px,2vw,36px) STSong,SimSun,serif;cursor:pointer;margin-top:7px;list-style:none;letter-spacing:.08em}summary::-webkit-details-marker{display:none}summary span{font:16px sans-serif}section{margin-top:12px;display:grid;background:#f9fcffef;border:1px solid white;border-radius:20px;padding:7px;min-width:180px;box-shadow:0 10px 35px #15305135;text-shadow:none;backdrop-filter:blur(16px)}section a,section button{text-decoration:none;text-align:left;border-radius:14px;color:#234055;padding:11px 16px;font:14px system-ui}section a:hover,section button:hover{background:#dfecf4}section a[aria-current]{background:#274c63;color:white}section button{border-top:1px solid #cbdce5;margin-top:4px}footer{background:#15324977;padding:5px 12px;border-radius:20px;color:white}#v{touch-action:none}img{pointer-events:none}body{height:100dvh}
+ @media(max-width:650px){header{top:3vh}header small{font-size:8px}aside{top:3vh}nav{gap:0;max-width:99vw}nav button{padding:9px 6px;font-size:12px}#play{min-width:49px}footer{width:auto;right:50%;transform:translateX(50%);white-space:nowrap;font-size:10px}#grade{font-size:11px;padding:6px 9px}}</style>
+<canvas id="v"></canvas><img id="photo" alt="天空之城高清渲染图" src="garden.png">
+<header><small>天 空 之 城　 /　 SKY CITY</small><details><summary>云上花园 <span>⌄</span></summary><section><a href="./" >白玉天京 · 云阙</a><a href="./snow.html" >白玉天京</a><a href="./moon.html" >月华仙阙</a><a href="./garden.html" aria-current="page">云上花园</a><button id="share">复制当前链接</button></section></details></header>
+<nav id="nav" hidden style="display:none"><button class="on">全景</button><button>俯瞰</button><button>城门</button><button>穹底</button><button id="play">Ⅱ 暂停</button></nav>
+<footer id="hint">正在载入模型…</footer>
+<script>
+const el=s=>document.getElementById(s),photo=el("photo"),cv=el('v'),nav=el('nav'),hint=el('hint');
+const picker=document.querySelector('details');
+ document.addEventListener('pointerdown',e=>{if(!picker.contains(e.target))picker.open=false});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')picker.open=false});
+ el('share').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);el('share').textContent='已复制链接';setTimeout(()=>el('share').textContent='复制当前链接',1700)}catch{prompt('复制当前链接',location.href)}};
+ async function begin(){
+const gl=cv.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:false,preserveDrawingBuffer:true});
+if(!gl)throw Error('WebGL 2');
+const response=await fetch('./garden.bin');
+ if(!response.ok)throw Error('download');
+ const size=Number(response.headers.get('content-length'))||9495546;
+ let loaded=0;
+ const input=response.body.pipeThrough(new TransformStream({transform(chunk,ctrl){
+ loaded+=chunk.length;hint.textContent='载入 3D 场景　'+Math.min(100,Math.round(100*loaded/size))+'%';ctrl.enqueue(chunk)
+ }})).pipeThrough(new DecompressionStream('gzip'));
+ const data=await new Response(input).arrayBuffer();
+const [count,nv,ni]=new Uint32Array(data,0,3);
+const base=12+14*count,dyn=base+ni*2+nv*4,animation=new Int16Array(data,dyn);
+if(animation.length!==289*nv*3)throw Error('animation');for(let i=nv*3;i<animation.length;i++)animation[i]+=animation[i-nv*3];
+function buffer(type,values){const b=gl.createBuffer();gl.bindBuffer(type,b);gl.bufferData(type,values,gl.STATIC_DRAW);return b}
+function attr(i,n,k,off,norm=false,stride=14){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,k,norm,stride,off)}
+const city=gl.createVertexArray(),live=gl.createVertexArray();
+gl.bindVertexArray(city);
+buffer(gl.ARRAY_BUFFER,new Uint8Array(data,12,14*count));attr(0,3,gl.SHORT,0);attr(1,3,gl.BYTE,6,true);attr(2,4,gl.UNSIGNED_BYTE,9,true);
+gl.bindVertexArray(live);
+buffer(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(data,base,ni));
+buffer(gl.ARRAY_BUFFER,new Uint8Array(data,base+ni*2,nv*4));attr(2,4,gl.UNSIGNED_BYTE,0,true,4);
+const dynbuf=buffer(gl.ARRAY_BUFFER,animation);attr(0,3,gl.SHORT,0,false,6);attr(3,3,gl.SHORT,6*nv,false,6);
+gl.bindVertexArray(city);
+function program(v,f){
+ const p=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){
+ const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\nprecision highp float;\n'+src);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+ gl.attachShader(p,s)}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));return p
+}
+const shared=`layout(location=0) in vec3 pos;
+const vec3 sun=normalize(vec3(-10.,11.,5.));
+vec3 projectSun(vec3 pt){
+ vec3 r=normalize(cross(vec3(0,1,0),sun)),u=cross(sun,r);
+ vec3 p=pt-vec3(0,2.5,0);
+ return vec3(dot(p,r),dot(p,u),-dot(p,sun))/12.;
+}`;
+const depth=program(shared+`void main(){gl_Position=vec4(projectSun(pos/2048.),1.);}`,`void main(){}`);
+const main=program(shared+`
+layout(location=1) in vec3 normal;
+layout(location=3) in vec3 nextPos;
+uniform float tween;
+layout(location=2) in vec4 color;
+uniform vec3 cam,ox,oy,center;
+out vec3 n,sh;
+out vec4 col;
+out vec3 world;
+void main(){
+ vec3 p=mix(pos,nextPos,tween)/2048.,q=p-center;
+ gl_Position=vec4(dot(q,ox),dot(q,oy),-dot(q,cam)/36.,1.);
+ world=p;n=normal;col=color;
+ sh=projectSun(p)*.5+.5;
+}`,`in vec3 n,sh; in vec4 col;
+uniform highp sampler2DShadow map;
+in vec3 world;
+uniform float wave;
+uniform vec3 cam;
+out vec4 result;
+void main(){
+ vec3 light=normalize(vec3(-10.,11.,5.));
+ vec3 N=normalize(dot(n,n)<.1?cross(dFdx(world),dFdy(world)):n); if(dot(N,cam)<0.) N=-N;
+ float diffuse=max(0.,dot(N,light)),vis=0.;
+ for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+ vis+=texture(map,sh+vec3(vec2(i,j)/2048.,-.00056-.00067*(1.-diffuse)))/9.;
+ }
+ vec3 illum=mix(vec3(.235,.295,.4),vec3(.69,.83,.995),N.y*.5+.5)
+ +vec3(1.28,1.08,.77)*diffuse*vis
+ +vec3(.71,.67,.52)*max(dot(N,normalize(vec3(.5,.68,-1.))),0.);
+ vec3 c=pow(col.rgb,vec3(2.2))*(illum+col.a*(3.8+1.5*sin(3.*wave)));
+ if(col.a>.036&&col.a<.12){
+   float lane=dot(world.xz,vec2(10.3,18.7));
+   float streak=pow(.5+.5*cos(5.*world.y+wave*30.+lane),5.);
+   c+=vec3(.48,.65,.72)*streak*(.7+.3*sin(17.*lane));
+ }
+ if(col.a>.09&&col.r>.78)c+=.27;
+ if(col.r>.97&&col.b>.9)c+=.18;
+ c+=vec3(.042,.066,.08)*pow(1.-abs(dot(N,cam)),3.);
+ c=mix(c,1.-.34*exp(-max(c-.66,vec3(0.))/.34),step(vec3(.66),c));
+ result=vec4(pow(c,vec3(.45455)),1.);
+}`);
+const sky=program(`out vec2 uv;void main(){
+ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));uv=p; gl_Position=vec4(p*2.-1.,.999999,1.);
+}`,`in vec2 uv;out vec4 result;uniform float phase,ratio;
+float hash(vec2 p){
+ vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));a+=dot(a,a.yzx+33.33);
+ return fract((a.x+a.y)*a.z);
+}
+float noise(vec2 p){
+ vec2 q=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash(q),hash(q+vec2(1,0)),f.x),mix(hash(q+vec2(0,1)),hash(q+vec2(1)),f.x),f.y);
+}
+float puff(vec2 p){
+ float v=0.,w=.51;
+ for (int i=0;i<5;i++){v+=w*noise(p);p=mat2(1.78,-1.1,1.1,1.78)*p+9.2;w*=.51;}
+ return v;
+}
+void main(){
+ vec2 p=(uv-.5)*vec2(ratio,1.);
+ float h=uv.y;
+ vec3 color=mix(vec3(.997,.936,.818),vec3(.51,.809,.951),smoothstep(-.17,.62,h));
+ color=mix(color,vec3(.149,.53,.823),smoothstep(.4,1.18,h));
+ color+=.1*exp(-4.*distance(p,vec2(-.56,.28)));
+ vec2 wind=vec2(sin(phase),cos(phase));
+ float f=puff(p*vec2(5.1,6.)+vec2(11.6,12.8)-wind*vec2(.36,.077));
+ float shape=.32+.22*abs(p.x)-h+.64*(f-.48);
+ float small=puff(p*vec2(3.,14.)+5.-wind*vec2(.17,.08))-.69;
+ color=mix(color,vec3(.98,.986,.995),.53*smoothstep(-.075,.07,small));
+ vec3 cc=mix(vec3(.75,.862,.947),vec3(1.,.993,.949),smoothstep(-.27,.15,.44-f+.19-abs(shape)*.8));
+ color=mix(color,cc,.96*smoothstep(-.013,.038,shape));
+ color=mix(color,vec3(1.,.96,.89),.46*(1.-smoothstep(-.16,.26,h)));
+ result=vec4(color,1.);
+}`);
+const tex=gl.createTexture(),t=gl.TEXTURE_2D;
+gl.bindTexture(t,tex);
+gl.texStorage2D(t,1,gl.DEPTH_COMPONENT24,2048,2048);
+for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL]])gl.texParameteri(t,k,v);
+gl.bindFramebuffer(gl.FRAMEBUFFER,gl.createFramebuffer());
+gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,t,tex,0);
+gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('shadow');
+gl.enable(gl.DEPTH_TEST);gl.useProgram(depth);gl.viewport(0,0,2048,2048);gl.clear(gl.DEPTH_BUFFER_BIT);
+const paint=()=>gl.drawArrays(gl.TRIANGLES,0,count);
+paint();gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+let yaw,pitch,span,center,raf=0,running=true,seconds=0,last=0;
+function draw(){
+ const phase=seconds*Math.PI/6;
+ const theta=yaw-.315*Math.sin(phase);
+ const w=cv.width,h=cv.height,ratio=w/h,S=Math.max(span,span*1.07/ratio)/2;
+ const A=Math.sin(theta),B=Math.cos(theta),C=Math.sin(pitch),D=Math.cos(pitch);
+ gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.disable(gl.DEPTH_TEST);gl.useProgram(sky);gl.bindVertexArray(null);
+ gl.uniform1f(gl.getUniformLocation(sky,'phase'),phase);gl.uniform1f(gl.getUniformLocation(sky,'ratio'),ratio);gl.drawArrays(gl.TRIANGLES,0,3);
+ gl.enable(gl.DEPTH_TEST);gl.useProgram(main);gl.bindVertexArray(city);
+ function uniform(k,v){gl.uniform3fv(gl.getUniformLocation(main,k),v)}
+ uniform('cam',[A*D,C,B*D]);uniform('ox',[B/(S*ratio),0,-A/(S*ratio)]);uniform('oy',[-A*C/S,D/S,-B*C/S]);uniform('center',[center[0],center[1]-.224*Math.sin(2*phase),center[2]]);
+ const time=seconds*24%288,frame=Math.floor(time);
+ gl.uniform1f(gl.getUniformLocation(main,'wave'),phase);
+ gl.uniform1f(gl.getUniformLocation(main,'tween'),0);paint();
+ gl.bindVertexArray(live);gl.bindBuffer(gl.ARRAY_BUFFER,dynbuf);
+ attr(0,3,gl.SHORT,frame*6*nv,false,6);attr(3,3,gl.SHORT,(frame+1)*6*nv,false,6);
+ gl.uniform1f(gl.getUniformLocation(main,'tween'),time-frame);
+ gl.drawElements(gl.TRIANGLES,ni,gl.UNSIGNED_SHORT,0);
+}
+function tick(now){
+ raf=0;
+ if(running&&last)seconds=(seconds+(now-last)*.001)%12;
+ last=now;draw();if(running)schedule()
+}
+function schedule(){if(!raf)raf=requestAnimationFrame(tick)}
+function toggle(){
+ running=!running;last=0;
+ el('play').textContent=running?'Ⅱ 暂停':'▷ 播放';schedule()
+}
+addEventListener('visibilitychange',()=>{last=0});
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();toggle()}});
+function resize(){const d=Math.min(devicePixelRatio,1.5,1680/Math.max(innerWidth,innerHeight));cv.width=innerWidth*d;cv.height=innerHeight*d;schedule()}
+addEventListener('resize',resize);
+const views=[[.22,.264,25.1,[0,2.13,0]],[-.46,.91,23,[0,2.5,0]],[.125,.175,9.5,[0,2.69,5.36]],[.56,-.63,17.8,[0,-1.35,0]]];
+function choose(i){
+ photo.hidden=true;
+ Array.from(nav.children).forEach((button,j)=>button.classList.toggle('on',j===i));
+ [yaw,pitch,span,center]=views[i];draw()
+ hint.innerText='左上切换主题　拖动旋转　双指或滚轮缩放'
+}
+Array.from(nav.children).forEach((b,i)=>b.onclick=i===4?toggle:()=>choose(i));cv.ondblclick=()=>choose(0);
+const clamp=(n,a,b)=>Math.max(a,Math.min(n,b));let touches=new Map();
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);touches.set(e.pointerId,[e.clientX,e.clientY])};
+cv.onpointerup=cv.onpointercancel=e=>touches.delete(e.pointerId);
+cv.onpointermove=e=>{
+ if(!touches.has(e.pointerId))return;
+ const [x,y]=touches.get(e.pointerId),dx=e.clientX-x,dy=e.clientY-y;
+ if(touches.size===2){
+ let point=Array.from(touches.keys()).find(k=>k!==e.pointerId),[X,Y]=touches.get(point);
+ span=clamp(span*Math.hypot(X-x,Y-y)/Math.max(1,Math.hypot(X-x-dx,Y-y-dy)),4,52)
+ }else if(e.shiftKey||e.buttons===2){
+ const m=span*Math.max(1,1.07*cv.height/cv.width)/innerHeight,cs=Math.cos(yaw),sn=Math.sin(yaw),s=Math.sin(pitch);
+ center=[center[0]-m*(dx*cs+dy*sn*s),center[1]+m*dy*Math.cos(pitch),center[2]+m*(dx*sn-dy*cs*s)];
+ }else{yaw-=dx*.007;pitch=clamp(pitch+dy*.006,-1.53,1.53)}
+ touches.set(e.pointerId,[e.clientX,e.clientY]);schedule()
+};
+cv.oncontextmenu=e=>e.preventDefault();cv.onwheel=e=>{e.preventDefault();span=clamp(span*Math.exp(.001*e.deltaY),4,52);schedule()};
+resize();choose(({top:1,gate:2,base:3})[location.hash.slice(1)]||0);nav.style.display='flex';
+if(gl.getError())throw Error('WebGL');
+// RENDER_HOOK
+}
+addEventListener('DOMContentLoaded',()=>begin().catch(e=>{console.error(e);nav.style.display='none';photo.hidden=false;hint.innerText='已显示静态图 · 请检查网络及 WebGL 2 支持'}))
+</script></html>
